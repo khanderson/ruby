@@ -1814,6 +1814,22 @@ iseq_set_sequence(rb_iseq_t *iseq, LINK_ANCHOR *anchor)
 	list = list->next;
     }
 
+    /* Clamp ci_kw_size to the number of kw entries actually written.
+     * The initial count (set in new_callinfo) can exceed the number of
+     * kw-send instructions that survive peephole optimisation:
+     * remove_unreachable_chunk silently drops dead-code kw send instructions
+     * without adjusting ci_kw_size.  rb_iseq_free loops up to ci_kw_size
+     * calling ruby_xfree(ci_kw_entries[i].kw_arg); any slot that was never
+     * written still holds the ruby_xmalloc fill pattern (0xbd with
+     * MALLOC_PERTURB_=66), crashing when passed to free().
+     *
+     * ci_size must NOT be changed here: ci_kw_entries is computed in both
+     * iseq_set_sequence and rb_iseq_free as &ci_entries[ci_size], so both
+     * must agree on ci_size.  The unwritten tail of ci_entries (from dead
+     * non-kw sends) is freed as a block by ruby_xfree(ci_entries) and does
+     * not need per-entry cleanup. */
+    iseq->body->ci_kw_size = ISEQ_COMPILE_DATA(iseq)->ci_kw_index;
+
     iseq->body->iseq_encoded = (void *)generated_iseq;
     iseq->body->iseq_size = code_index;
     iseq->body->stack_max = stack_max;
